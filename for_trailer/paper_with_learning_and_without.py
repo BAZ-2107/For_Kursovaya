@@ -134,11 +134,10 @@ def vdp_back(t, vec, D, L, x_targ): # интегрирование необхо�
     x, y, theta, gamma = vec[:4]
     X = vec[1:4]
     e_t = e(t)
-    u = (-K_b @ coords_for_u(vec[:4], x_targ) + e_t)[0]
+    u = np.clip((-K_b @ coords_for_u(vec[:4], x_targ) + e_t), -.6, .6)[0]
     arr = np.array([-np.cos(theta), -np.sin(theta), -u / D, 1 / L * np.sin(gamma) + u / D])
     sigma = np.array([theta - np.sin(theta), np.sin(gamma) - gamma])
-    r_k = X.T @ (Q + K_b.T @ R_real @ K_b) @ X
-    return np.hstack([arr, -2 * np.kron(sigma, X), -2 * np.kron(R_real @ e_t, X), np.array([-r_k])])
+    return np.hstack([arr, np.kron(X, X), np.kron(X, np.array([u])), np.kron(sigma, X)])
 
 
 def vdp_back_2(t, vec, D, L, x_targ): # интегрирование необходимых переменных(система для движения назад)
@@ -320,48 +319,54 @@ while not exit:
         curr = item
         for_plot.append(curr)
         repeated_code(pygame, screen, t, size, fps)
-    soll = solve_ivp(vdp_back, [0., time], np.hstack([curr, np.zeros(10)]), t_eval=np.linspace(0., time, ccnt), method='DOP853', rtol=1e-12, atol=1e-14, args=(D_real, L_real, goal)).y
+    soll = solve_ivp(vdp_back, [0., time], np.hstack([curr, np.zeros(18)]), t_eval=np.linspace(0., time, ccnt), method='DOP853', rtol=1e-12, atol=1e-14, args=(D_real, L_real, goal)).y
     sol_2 = soll[:4].T
     sol_3 = soll[4:].T
-    Theta = list()
-    Xi = list()
     rank = 0
     flag_for_theta = False
     x_for_kron = sol_2[0][1:]
+    dxx, Ixx, Ixu, Isx = list(), list(), list(), list()
     for index, item in enumerate(sol_2):
         t.setParams(*item)
         if t.check_stop(is_borders) or abs(item[3]) > .9:
             break
         if flag_for_theta:
-            Theta.append(np.hstack([get_v_for_dxx(item[1:]) - get_v_for_dxx(x_for_kron),
-                                 sol_3[index][:-1] - sol_3[index - 1][:-1]]))
-            Xi.append(sol_3[index][-1] - sol_3[index - 1][-1])
+            dxx.append(get_v_for_dxx(item[1:]) - get_v_for_dxx(x_for_kron))
+            Ixx.append(sol_3[index][:9] - sol_3[index - 1][:9])
+            Ixu.append(sol_3[index][9:12] - sol_3[index - 1][9:12])
+            Isx.append(sol_3[index][12:] - sol_3[index - 1][12:])
+            #Theta.append(np.hstack([get_v_for_dxx(item[1:]) - get_v_for_dxx(x_for_kron),
+            #                     sol_3[index][:-1] - sol_3[index - 1][:-1]]))
+            #Xi.append(sol_3[index][-1] - sol_3[index - 1][-1])
             x_for_kron = item[1:]
         if index == 0:
             flag_for_theta = True
         curr = item
         for_plot.append(item)
         repeated_code(pygame, screen, t, size, fps)
-    np_Theta = np.array(Theta.copy())
-    np_Xi = np.array(Xi.copy())
-    rank = np.linalg.matrix_rank(np_Theta)
+
+    rank = np.linalg.matrix_rank(np.hstack([np.array(Ixx), np.array(Ixu), np.array(Isx)]))
     if rank == 15:
-        vect = np.linalg.pinv(np_Theta, rcond=None) @ np_Xi
-        Pk = get_Pk(vect, 3)
-        if not flag_for_P:
-            flag_for_P = True
-        else:
-            err = np.linalg.norm(Pk - P_k_back)
-            print(err)
-            if err < .001:
-                exit = True
-            #print("Error of Pk: ", np.linalg.norm(Pk - P_k_back))
-        #print(Pk)
-        P_k_back = Pk.copy()
-        K_b = np.array([vect[-3:]]).copy()
-        #print(K_b)
-    Theta.clear()
-    Xi.clear()
+        #vect = np.linalg.pinv(np_Theta, rcond=None) @ np_Xi
+        while True:
+            Theta = np.hstack([np.array(dxx), -2 * (np.array(Ixx) @ (np.kron(np.eye(3), K_b.T @ R_real)) + np.array(Ixu) @ np.kron(np.eye(3), R_real)), -2 * np.array(Isx)])
+            Qk = Q + K_b.T @ R_real @ K_b
+            Xi = -np.array(Ixx) @ (Qk.flatten(order='F'))
+            vect = np.linalg.pinv(Theta) @ Xi
+            Pk = get_Pk(vect, 3)
+            if not flag_for_P:
+                flag_for_P = True
+            else:
+                err = np.linalg.norm(Pk - P_k_back)
+                print("ERR:", err)
+                if err < .001:
+                    exit = True
+                    break
+                #print("Error of Pk: ", np.linalg.norm(Pk - P_k_back))
+            #print(Pk)
+            P_k_back = Pk.copy()
+            K_b = vect[6:9].reshape(1, 3)
+            #print(K_b)
     #print(K_b)
     curr_y = curr[1]
     targ = x1 if curr_y >= .3 else x2
