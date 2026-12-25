@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 GRAY = (125, 125, 125)
 BLACK=(0, 0, 0)
 RED = (255, 0, 0)
+Umax = 0.6
 
 
 class ExplorationNoise:
@@ -126,7 +127,7 @@ def coords_for_u(currr, targg): # изменение системы коорди
 
 def vdp(t, vec, D, L, x_targ): # интегрирование системы(система для движения вперед)
     x, y, theta, gamma = vec
-    u = (-K_f @ coords_for_u(vec, x_targ))[0] # управление --- скаляр
+    u = np.clip((-K_f @ coords_for_u(vec, x_targ)), -Umax, Umax)[0] # управление --- скаляр
     return [np.cos(theta), np.sin(theta), u / D, -1 / L * np.sin(gamma) - u / D]
 
 
@@ -134,7 +135,7 @@ def vdp_back(t, vec, D, L, x_targ): # интегрирование необхо�
     x, y, theta, gamma = vec[:4]
     X = vec[1:4]
     e_t = e(t)
-    u = np.clip((-K_b @ coords_for_u(vec[:4], x_targ) + e_t), -.6, .6)[0]
+    u = np.clip((-K_b @ coords_for_u(vec[:4], x_targ) + e_t), -Umax, Umax)[0]
     arr = np.array([-np.cos(theta), -np.sin(theta), -u / D, 1 / L * np.sin(gamma) + u / D])
     sigma = np.array([theta - np.sin(theta), np.sin(gamma) - gamma])
     return np.hstack([arr, np.kron(X, X), np.kron(X, np.array([u])), np.kron(sigma, X)])
@@ -142,7 +143,7 @@ def vdp_back(t, vec, D, L, x_targ): # интегрирование необхо�
 
 def vdp_back_2(t, vec, D, L, x_targ): # интегрирование необходимых переменных(система для движения назад)
     x, y, theta, gamma = vec
-    u = (-K_b @ coords_for_u(vec, x_targ))[0]
+    u = np.clip((-K_b @ coords_for_u(vec, x_targ)), -Umax, Umax)[0]
     arr = np.array([-np.cos(theta), -np.sin(theta), -u / D, 1 / L * np.sin(gamma) + u / D])
     return arr
 
@@ -221,7 +222,7 @@ def repeated_code(pygame, screen, t, size, fps):
 
 #if __name__ == "__main__"
 pygame.init()
-is_borders = True
+is_borders = False
 size = 1200, 720
 screen = pygame.display.set_mode(size)
 pygame.display.set_caption("Трейлер")
